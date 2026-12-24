@@ -1,3 +1,4 @@
+
 import pytest
 
 from app.models import database
@@ -189,7 +190,7 @@ def test_dashboard_metrics():
 
     first_id = repository.create_conversation("DASH-004")
     second_id = repository.create_conversation("DASH-005")
-    repository.create_conversation("DASH-006")
+    third_id = repository.create_conversation("DASH-006")
 
     repository.update_conversation(
         first_id,
@@ -202,9 +203,14 @@ def test_dashboard_metrics():
         outcome="prepaid",
     )
 
+    repository.update_conversation(
+        third_id,
+        outcome="delivered",
+    )
+
     metrics = repository.get_dashboard_metrics()
 
     assert metrics["total_conversations"] == 3
     assert metrics["active_conversations"] == 3
     assert metrics["human_takeovers"] == 1
-    assert metrics["rescued_conversations"] == 2
+    assert metrics["rescued_conversations"] == 1

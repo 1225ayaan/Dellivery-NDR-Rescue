@@ -1,4 +1,5 @@
 
+
 import pytest
 
 from app import create_app
@@ -201,6 +202,8 @@ def test_customer_message_rejects_unknown_conversation(client):
 
 
 def test_address_request_collects_details_without_early_writeback(client):
+    from app.models import repository
+
     start_response = start_conversation(client)
     conversation_id = start_response.get_json()["conversation_id"]
     tms = get_tms_client(conversation_id)
@@ -224,6 +227,11 @@ def test_address_request_collects_details_without_early_writeback(client):
     assert second.status_code == 200
     assert len(tms.address_updates) == 1
     assert tms.address_updates[0]["pincode"] == "411001"
+
+    conversation = repository.get_conversation(conversation_id)
+
+    assert conversation["outcome"] == "address_update"
+    assert conversation["resolved_at"] is not None
 
 
 def test_unserviceable_pincode_blocks_address_writeback(client):
@@ -275,6 +283,8 @@ def test_invalid_pincode_blocks_address_writeback(client):
 
 
 def test_reattempt_details_trigger_tms_writeback(client):
+    from app.models import repository
+
     start_response = start_conversation(client)
     conversation_id = start_response.get_json()["conversation_id"]
     tms = get_tms_client(conversation_id)
@@ -296,8 +306,15 @@ def test_reattempt_details_trigger_tms_writeback(client):
     assert tms.reattempts[0]["date"] == "2026-12-24"
     assert tms.reattempts[0]["slot"] == "morning"
 
+    conversation = repository.get_conversation(conversation_id)
+
+    assert conversation["outcome"] == "reattempt"
+    assert conversation["resolved_at"] is not None
+
 
 def test_prepaid_confirmation_triggers_tms_writeback(client):
+    from app.models import repository
+
     start_response = start_conversation(client)
     conversation_id = start_response.get_json()["conversation_id"]
     tms = get_tms_client(conversation_id)
@@ -308,6 +325,11 @@ def test_prepaid_confirmation_triggers_tms_writeback(client):
 
     assert response.status_code == 200
     assert tms.prepaid_updates == ["TEST-AWB-001"]
+
+    conversation = repository.get_conversation(conversation_id)
+
+    assert conversation["outcome"] == "prepaid"
+    assert conversation["resolved_at"] is not None
 
 
 def test_stop_triggers_opt_out_writeback(client):

@@ -2,6 +2,7 @@
 import json
 import os
 import uuid
+from datetime import datetime, timezone
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -296,6 +297,7 @@ def update_conversation(conversation_id, **fields):
         "human_takeover",
         "reminder_sent",
         "outcome",
+        "resolved_at",
     }
 
     if not fields:
@@ -338,6 +340,7 @@ def get_dashboard_conversations(status=None, search=None, limit=100):
             c.outcome,
             c.created_at,
             c.updated_at,
+            c.resolved_at,
             s.brand,
             s.reason_code,
             (
@@ -392,18 +395,77 @@ def get_dashboard_metrics():
                     THEN 1 ELSE 0 END
                 ) AS human_takeovers,
                 SUM(
-                    CASE WHEN outcome IN (
-                        'reattempt',
-                        'address_update',
-                        'prepaid'
-                    )
+                    CASE WHEN outcome = 'delivered'
                     THEN 1 ELSE 0 END
-                ) AS rescued_conversations
+                ) AS rescued_conversations,
+                SUM(
+                    CASE WHEN resolved_at IS NOT NULL
+                    THEN 1 ELSE 0 END
+                ) AS resolved_conversations
             FROM conversations
             """
         ).fetchone()
 
-    return {
+        resolved_rows = connection.execute(
+            """
+            SELECT created_at, resolved_at
+            FROM conversations
+            WHERE resolved_at IS NOT NULL
+            """
+        ).fetchall()
+
+    resolution_times = []
+
+    for resolved_row in resolved_rows:
+        try:
+            created_at = datetime.fromisoformat(
+                str(resolved_row["created_at"])
+            )
+
+            resolved_at = datetime.fromisoformat(
+                str(resolved_row["resolved_at"])
+            )
+
+            if created_at.tzinfo is None:
+                created_at = created_at.replace(
+                    tzinfo=timezone.utc
+                )
+            else:
+                created_at = created_at.astimezone(
+                    timezone.utc
+                )
+
+            if resolved_at.tzinfo is None:
+                resolved_at = resolved_at.replace(
+                    tzinfo=timezone.utc
+                )
+            else:
+                resolved_at = resolved_at.astimezone(
+                    timezone.utc
+                )
+
+            seconds = (
+                resolved_at - created_at
+            ).total_seconds()
+
+            if seconds >= 0:
+                resolution_times.append(seconds)
+
+        except (TypeError, ValueError):
+            continue
+
+    metrics = {
         key: value or 0
         for key, value in dict(row).items()
     }
+
+    metrics["average_resolution_seconds"] = (
+        round(
+            sum(resolution_times) / len(resolution_times),
+            2,
+        )
+        if resolution_times
+        else 0
+    )
+
+    return metrics

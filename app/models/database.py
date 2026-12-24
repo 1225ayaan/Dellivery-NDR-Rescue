@@ -152,6 +152,7 @@ def init_db():
                 agent_state TEXT DEFAULT '{}',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                resolved_at TIMESTAMP,
                 FOREIGN KEY (awb) REFERENCES shipments(awb)
             )
             """,
@@ -210,6 +211,13 @@ def init_db():
                 """
             )
 
+            connection.execute(
+                """
+                ALTER TABLE conversations
+                ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMP
+                """
+            )
+
         return
 
     with get_db() as connection:
@@ -235,6 +243,7 @@ def init_db():
                 agent_state TEXT DEFAULT '{}',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                resolved_at TIMESTAMP,
                 FOREIGN KEY (awb) REFERENCES shipments(awb)
             );
 
@@ -287,5 +296,13 @@ def init_db():
                 """
                 ALTER TABLE conversations
                 ADD COLUMN agent_state TEXT DEFAULT '{}'
+                """
+            )
+
+        if "resolved_at" not in columns:
+            connection.execute(
+                """
+                ALTER TABLE conversations
+                ADD COLUMN resolved_at TIMESTAMP
                 """
             )

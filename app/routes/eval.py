@@ -315,6 +315,12 @@ def send_eval_message(conversation_id):
                 "Customer confirmed prepaid payment mode.",
             )
 
+            update_conversation(
+                conversation_id,
+                outcome="prepaid",
+                resolved_at=datetime.now(timezone.utc).isoformat(),
+            )
+
         # Address correction: validate the complete address and PIN.
         elif action == "address_details_received":
             if not valid_address_data(data):
@@ -350,6 +356,12 @@ def send_eval_message(conversation_id):
                         "Customer address updated after PIN verification.",
                     )
 
+                    update_conversation(
+                        conversation_id,
+                        outcome="address_update",
+                        resolved_at=datetime.now(timezone.utc).isoformat(),
+                    )
+
         # Reattempt: validate date and slot before TMS writeback.
         elif action == "reattempt_details_received":
             requested_date = data.get("date")
@@ -375,6 +387,12 @@ def send_eval_message(conversation_id):
                     awb,
                     "reattempt_scheduled",
                     f"Delivery reattempt scheduled for {requested_date}, {slot}.",
+                )
+
+                update_conversation(
+                    conversation_id,
+                    outcome="reattempt",
+                    resolved_at=datetime.now(timezone.utc).isoformat(),
                 )
 
         # Persist messages only after required TMS operations succeed.
