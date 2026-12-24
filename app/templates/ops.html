@@ -1,0 +1,690 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dellivery NDR Rescue | Operations</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #f4f6fa;
+            color: #1e293b;
+        }
+
+        header {
+            background: #172554;
+            color: white;
+            padding: 22px 5%;
+        }
+
+        header h1 {
+            margin: 0;
+            font-size: 24px;
+        }
+
+        header p {
+            margin: 7px 0 0;
+            color: #cbd5e1;
+            font-size: 14px;
+        }
+
+        main {
+            max-width: 1400px;
+            margin: 28px auto;
+            padding: 0 20px;
+        }
+
+        .metrics {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 18px;
+            margin-bottom: 25px;
+        }
+
+        .metric-card {
+            background: white;
+            border-radius: 12px;
+            padding: 22px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+        }
+
+        .metric-card p {
+            color: #64748b;
+            margin: 0 0 12px;
+            font-size: 14px;
+        }
+
+        .metric-card h2 {
+            margin: 0;
+            font-size: 30px;
+        }
+
+        .workspace {
+            display: grid;
+            grid-template-columns: 1.2fr 0.8fr;
+            gap: 20px;
+        }
+
+        .panel {
+            background: white;
+            border-radius: 12px;
+            padding: 22px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+            min-width: 0;
+        }
+
+        .panel h2 {
+            margin: 0 0 18px;
+            font-size: 19px;
+        }
+
+        .filters {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 18px;
+        }
+
+        input, select {
+            padding: 11px;
+            border: 1px solid #cbd5e1;
+            border-radius: 7px;
+            font-size: 14px;
+            min-width: 0;
+        }
+
+        input {
+            flex: 1;
+        }
+
+        button {
+            padding: 11px 15px;
+            border: none;
+            border-radius: 7px;
+            background: #2563eb;
+            color: white;
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        button:hover {
+            background: #1d4ed8;
+        }
+
+        button:disabled {
+            background: #94a3b8;
+            cursor: not-allowed;
+        }
+
+        .takeover-button {
+            margin: 12px 0 18px;
+            background: #15803d;
+        }
+
+        .takeover-button:hover {
+            background: #166534;
+        }
+
+        .conversation-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            max-height: 570px;
+            overflow-y: auto;
+        }
+
+        .conversation {
+            border: 1px solid #e2e8f0;
+            border-radius: 9px;
+            padding: 14px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .conversation:hover {
+            background: #f8fafc;
+        }
+
+        .conversation.selected {
+            border-color: #2563eb;
+            background: #eff6ff;
+        }
+
+        .conversation-top {
+            display: flex;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+
+        .conversation small {
+            color: #64748b;
+        }
+
+        .status {
+            font-size: 12px;
+            padding: 4px 8px;
+            border-radius: 20px;
+            background: #dcfce7;
+            color: #166534;
+        }
+
+        .status.closed {
+            background: #e2e8f0;
+            color: #475569;
+        }
+
+        .conversation p {
+            margin: 6px 0;
+            font-size: 14px;
+        }
+
+        .messages {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            max-height: 480px;
+            overflow-y: auto;
+        }
+
+        .message {
+            padding: 12px;
+            border-radius: 9px;
+            max-width: 90%;
+            font-size: 14px;
+            line-height: 1.5;
+            overflow-wrap: anywhere;
+        }
+
+        .message.customer {
+            background: #e2e8f0;
+            align-self: flex-start;
+        }
+
+        .message.agent {
+            background: #dbeafe;
+            align-self: flex-end;
+        }
+
+        .message.operator,
+        .message.system {
+            background: #fef3c7;
+            align-self: flex-start;
+        }
+
+        .message strong {
+            display: block;
+            margin-bottom: 5px;
+            font-size: 12px;
+            text-transform: capitalize;
+        }
+
+        .empty {
+            text-align: center;
+            padding: 35px 10px;
+            color: #64748b;
+        }
+
+        .error {
+            color: #b91c1c;
+            margin: 12px 0;
+            font-size: 14px;
+        }
+
+        .success {
+            color: #15803d;
+            margin: 12px 0;
+            font-size: 14px;
+        }
+
+        @media (max-width: 850px) {
+            .metrics {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .workspace {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .metrics {
+                grid-template-columns: 1fr 1fr;
+                gap: 10px;
+            }
+
+            .metric-card {
+                padding: 15px;
+            }
+
+            .metric-card h2 {
+                font-size: 24px;
+            }
+
+            .filters {
+                flex-wrap: wrap;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <h1>Dellivery NDR Rescue</h1>
+    <p>Operations Control Center · Delivery Management</p>
+</header>
+
+<main>
+
+    <section class="metrics">
+
+        <div class="metric-card">
+            <p>Total Conversations</p>
+            <h2 id="totalCount">0</h2>
+        </div>
+
+        <div class="metric-card">
+            <p>Active Conversations</p>
+            <h2 id="activeCount">0</h2>
+        </div>
+
+        <div class="metric-card">
+            <p>Rescued Conversations</p>
+            <h2 id="rescuedCount">0</h2>
+        </div>
+
+        <div class="metric-card">
+            <p>Human Takeovers</p>
+            <h2 id="takeoverCount">0</h2>
+        </div>
+
+    </section>
+
+    <section class="workspace">
+
+        <div class="panel">
+
+            <h2>Customer Conversations</h2>
+
+            <div class="filters">
+
+                <input
+                    type="text"
+                    id="searchInput"
+                    placeholder="Search AWB or conversation ID"
+                >
+
+                <select id="statusFilter">
+                    <option value="">All Statuses</option>
+                    <option value="active">Active</option>
+                    <option value="closed">Closed</option>
+                </select>
+
+                <button id="searchButton">Search</button>
+
+            </div>
+
+            <div id="listError" class="error"></div>
+
+            <div id="conversationList" class="conversation-list">
+                <div class="empty">Loading conversations...</div>
+            </div>
+
+        </div>
+
+        <div class="panel">
+
+            <h2>Conversation Details</h2>
+
+            <div id="conversationDetails" class="empty">
+                Select a conversation to view its messages.
+            </div>
+
+        </div>
+
+    </section>
+
+</main>
+
+<script>
+    const conversationList =
+        document.getElementById("conversationList");
+
+    const conversationDetails =
+        document.getElementById("conversationDetails");
+
+    let selectedConversationId = null;
+
+    async function loadMetrics() {
+        try {
+            const response = await fetch("/ops/api/metrics");
+
+            if (!response.ok) {
+                throw new Error("Metrics request failed");
+            }
+
+            const data = await response.json();
+
+            document.getElementById("totalCount").textContent =
+                data.total_conversations;
+
+            document.getElementById("activeCount").textContent =
+                data.active_conversations;
+
+            document.getElementById("rescuedCount").textContent =
+                data.rescued_conversations;
+
+            document.getElementById("takeoverCount").textContent =
+                data.human_takeovers;
+
+        } catch (error) {
+            console.error("Unable to load metrics:", error);
+        }
+    }
+
+    async function loadConversations() {
+        const search = document
+            .getElementById("searchInput")
+            .value.trim();
+
+        const status = document
+            .getElementById("statusFilter")
+            .value;
+
+        const params = new URLSearchParams();
+
+        if (search) {
+            params.set("search", search);
+        }
+
+        if (status) {
+            params.set("status", status);
+        }
+
+        conversationList.replaceChildren();
+
+        const loading = document.createElement("div");
+        loading.className = "empty";
+        loading.textContent = "Loading conversations...";
+        conversationList.appendChild(loading);
+
+        document.getElementById("listError").textContent = "";
+
+        try {
+            const response = await fetch(
+                "/ops/api/conversations?" + params.toString()
+            );
+
+            if (!response.ok) {
+                throw new Error("Conversation request failed");
+            }
+
+            const data = await response.json();
+
+            conversationList.replaceChildren();
+
+            if (data.conversations.length === 0) {
+                const empty = document.createElement("div");
+                empty.className = "empty";
+                empty.textContent = "No conversations found.";
+                conversationList.appendChild(empty);
+                return;
+            }
+
+            data.conversations.forEach((conversation) => {
+                const card = document.createElement("div");
+
+                card.className = "conversation";
+
+                if (
+                    conversation.id === selectedConversationId
+                ) {
+                    card.classList.add("selected");
+                }
+
+                const top = document.createElement("div");
+                top.className = "conversation-top";
+
+                const awb = document.createElement("strong");
+                awb.textContent = conversation.awb;
+
+                const statusBadge = document.createElement("span");
+                statusBadge.className =
+                    "status " +
+                    (conversation.status === "closed" ? "closed" : "");
+
+                statusBadge.textContent = conversation.status;
+
+                top.append(awb, statusBadge);
+
+                const brand = document.createElement("p");
+                brand.textContent =
+                    "Brand: " + (conversation.brand || "Not available");
+
+                const reason = document.createElement("p");
+                reason.textContent =
+                    "Reason: " +
+                    (conversation.reason_code || "Not available");
+
+                const language = document.createElement("small");
+                language.textContent =
+                    "Language: " + conversation.language;
+
+                const lastMessage = document.createElement("p");
+                lastMessage.textContent =
+                    conversation.last_message || "No messages yet";
+
+                card.append(
+                    top,
+                    brand,
+                    reason,
+                    language,
+                    lastMessage
+                );
+
+                card.addEventListener("click", () => {
+                    loadConversationDetails(conversation.id);
+                });
+
+                conversationList.appendChild(card);
+            });
+
+        } catch (error) {
+            document.getElementById("listError").textContent =
+                "Unable to load conversations. Please refresh.";
+
+            conversationList.replaceChildren();
+        }
+    }
+
+    async function takeOverConversation(conversationId) {
+        const button = document.getElementById("takeoverButton");
+        const message = document.getElementById("takeoverMessage");
+
+        if (!button || button.disabled) {
+            return;
+        }
+
+        button.disabled = true;
+        button.textContent = "Transferring...";
+
+        message.className = "";
+        message.textContent = "";
+
+        try {
+            const response = await fetch(
+                "/ops/api/conversations/" +
+                encodeURIComponent(conversationId) +
+                "/takeover",
+                {
+                    method: "POST"
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    data.error || "Unable to transfer conversation."
+                );
+            }
+
+            message.className = "success";
+            message.textContent =
+                data.message || "Human takeover successful.";
+
+            await Promise.all([
+                loadMetrics(),
+                loadConversationDetails(conversationId)
+            ]);
+
+        } catch (error) {
+            message.className = "error";
+            message.textContent = error.message;
+
+            button.disabled = false;
+            button.textContent = "Take Over Conversation";
+        }
+    }
+
+    async function loadConversationDetails(conversationId) {
+        selectedConversationId = conversationId;
+
+        await loadConversations();
+
+        conversationDetails.textContent = "Loading messages...";
+
+        try {
+            const response = await fetch(
+                "/ops/api/conversations/" +
+                encodeURIComponent(conversationId)
+            );
+
+            if (!response.ok) {
+                throw new Error("Conversation details unavailable");
+            }
+
+            const data = await response.json();
+
+            conversationDetails.replaceChildren();
+
+            const heading = document.createElement("h3");
+            heading.textContent =
+                "Shipment: " + data.conversation.awb;
+
+            const status = document.createElement("p");
+            status.textContent =
+                "Status: " + data.conversation.status;
+
+            const language = document.createElement("p");
+            language.textContent =
+                "Language: " + data.conversation.language;
+
+            const isTakenOver =
+                Boolean(data.conversation.human_takeover);
+
+            const takeover = document.createElement("p");
+            takeover.textContent =
+                "Human takeover: " + (isTakenOver ? "Yes" : "No");
+
+            const takeoverButton = document.createElement("button");
+            takeoverButton.id = "takeoverButton";
+            takeoverButton.className = "takeover-button";
+
+            if (data.conversation.status === "closed") {
+                takeoverButton.textContent = "Conversation Closed";
+                takeoverButton.disabled = true;
+            } else if (isTakenOver) {
+                takeoverButton.textContent = "Assigned to Human Operator";
+                takeoverButton.disabled = true;
+            } else {
+                takeoverButton.textContent = "Take Over Conversation";
+                takeoverButton.addEventListener("click", () => {
+                    takeOverConversation(conversationId);
+                });
+            }
+
+            const takeoverMessage = document.createElement("p");
+            takeoverMessage.id = "takeoverMessage";
+
+            const messagesHeading = document.createElement("h3");
+            messagesHeading.textContent = "Message History";
+
+            const messageContainer = document.createElement("div");
+            messageContainer.className = "messages";
+
+            if (data.messages.length === 0) {
+                const empty = document.createElement("p");
+                empty.className = "empty";
+                empty.textContent = "No messages available.";
+                messageContainer.appendChild(empty);
+            }
+
+            data.messages.forEach((message) => {
+                const bubble = document.createElement("div");
+
+                bubble.className =
+                    "message " + message.sender;
+
+                const sender = document.createElement("strong");
+                sender.textContent = message.sender;
+
+                const text = document.createElement("div");
+                text.textContent = message.message;
+
+                bubble.append(sender, text);
+                messageContainer.appendChild(bubble);
+            });
+
+            conversationDetails.append(
+                heading,
+                status,
+                language,
+                takeover,
+                takeoverButton,
+                takeoverMessage,
+                messagesHeading,
+                messageContainer
+            );
+
+        } catch (error) {
+            conversationDetails.textContent =
+                "Unable to load conversation details.";
+        }
+    }
+
+    document
+        .getElementById("searchButton")
+        .addEventListener("click", loadConversations);
+
+    document
+        .getElementById("statusFilter")
+        .addEventListener("change", loadConversations);
+
+    document
+        .getElementById("searchInput")
+        .addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+                loadConversations();
+            }
+        });
+
+    async function refreshDashboard() {
+        await Promise.all([
+            loadMetrics(),
+            loadConversations()
+        ]);
+    }
+
+    refreshDashboard();
+</script>
+
+</body>
+</html>

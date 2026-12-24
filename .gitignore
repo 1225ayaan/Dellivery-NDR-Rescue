@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Virtual environment
+.venv/
+venv/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Customer data and local databases
+ndr_events.jsonl
+*.db
+*.sqlite3
+
+# Logs
+*.log
+
+# IDE
+.vscode/
+.idea/
+
+# Private pilot pack files
+sample_conversations.jsonl
+client_brief.md
+kickoff_transcript.md
+
+# Backup files
+*.backup

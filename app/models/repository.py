@@ -1,0 +1,339 @@
+
+import json
+import uuid
+
+from app.models.database import get_db
+
+
+def save_shipment(awb, brand=None, reason_code=None):
+    """Create or update a shipment record."""
+
+    with get_db() as connection:
+        connection.execute(
+            """
+            INSERT INTO shipments (awb, brand, reason_code)
+            VALUES (?, ?, ?)
+            ON CONFLICT(awb) DO UPDATE SET
+                brand = COALESCE(excluded.brand, shipments.brand),
+                reason_code = COALESCE(
+                    excluded.reason_code,
+                    shipments.reason_code
+                ),
+                updated_at = CURRENT_TIMESTAMP
+            """,
+            (awb, brand, reason_code),
+        )
+
+    return get_shipment(awb)
+
+
+def get_shipment(awb):
+    """Retrieve a shipment by AWB."""
+
+    with get_db() as connection:
+        row = connection.execute(
+            "SELECT * FROM shipments WHERE awb = ?",
+            (awb,),
+        ).fetchone()
+
+    return dict(row) if row else None
+
+
+def create_conversation(awb, language="en"):
+    """Create a new customer conversation."""
+
+    conversation_id = str(uuid.uuid4())
+
+    with get_db() as connection:
+        connection.execute(
+            """
+            INSERT INTO conversations (id, awb, language)
+            VALUES (?, ?, ?)
+            """,
+            (conversation_id, awb, language),
+        )
+
+    return conversation_id
+
+
+def get_conversation(conversation_id):
+    """Retrieve a conversation by ID."""
+
+    with get_db() as connection:
+        row = connection.execute(
+            "SELECT * FROM conversations WHERE id = ?",
+            (conversation_id,),
+        ).fetchone()
+
+    return dict(row) if row else None
+
+
+def save_agent_state(conversation_id, state):
+    """Persist validated agent state as JSON."""
+
+    if not isinstance(state, dict):
+        raise ValueError("Agent state must be a dictionary.")
+
+    allowed_keys = {
+        "reason_code",
+        "pending_action",
+        "unknown_replies",
+        "closed",
+        "collected_data",
+    }
+
+    if not set(state).issubset(allowed_keys):
+        raise ValueError("Unsupported agent state field.")
+
+    unknown_replies = state.get("unknown_replies", 0)
+
+    if (
+        not isinstance(unknown_replies, int)
+        or isinstance(unknown_replies, bool)
+        or unknown_replies < 0
+    ):
+        raise ValueError("Invalid unknown reply count.")
+
+    collected_data = state.get("collected_data", {})
+
+    if not isinstance(collected_data, dict):
+        raise ValueError("Collected data must be a dictionary.")
+
+    allowed_data_fields = {
+        "line1",
+        "landmark",
+        "city",
+        "pincode",
+    }
+
+    if not set(collected_data).issubset(allowed_data_fields):
+        raise ValueError("Unsupported collected data field.")
+
+    for value in collected_data.values():
+        if not isinstance(value, str):
+            raise ValueError("Collected data values must be strings.")
+
+    serialized_state = json.dumps(state)
+
+    with get_db() as connection:
+        connection.execute(
+            """
+            UPDATE conversations
+            SET agent_state = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            """,
+            (serialized_state, conversation_id),
+        )
+
+    return load_agent_state(conversation_id)
+
+
+def load_agent_state(conversation_id):
+    """Restore saved agent state."""
+
+    conversation = get_conversation(conversation_id)
+
+    if not conversation:
+        return None
+
+    try:
+        state = json.loads(
+            conversation.get("agent_state") or "{}"
+        )
+    except (TypeError, ValueError):
+        return {}
+
+    return state if isinstance(state, dict) else {}
+
+
+def save_message(conversation_id, sender, message):
+    """Save a customer or agent message."""
+
+    if sender not in {"customer", "agent", "system", "operator"}:
+        raise ValueError("Invalid message sender.")
+
+    if not isinstance(message, str):
+        raise ValueError("Message must be a string.")
+
+    with get_db() as connection:
+        cursor = connection.execute(
+            """
+            INSERT INTO messages (conversation_id, sender, message)
+            VALUES (?, ?, ?)
+            """,
+            (conversation_id, sender, message),
+        )
+
+        message_id = cursor.lastrowid
+
+    return message_id
+
+
+def get_messages(conversation_id):
+    """Retrieve messages in chronological order."""
+
+    with get_db() as connection:
+        rows = connection.execute(
+            """
+            SELECT * FROM messages
+            WHERE conversation_id = ?
+            ORDER BY id ASC
+            """,
+            (conversation_id,),
+        ).fetchall()
+
+    return [dict(row) for row in rows]
+
+
+def add_timeline_event(awb, event_type, description):
+    """Record a shipment timeline event."""
+
+    with get_db() as connection:
+        cursor = connection.execute(
+            """
+            INSERT INTO shipment_timeline
+                (awb, event_type, description)
+            VALUES (?, ?, ?)
+            """,
+            (awb, event_type, description),
+        )
+
+        event_id = cursor.lastrowid
+
+    return event_id
+
+
+def get_shipment_timeline(awb):
+    """Retrieve shipment events in chronological order."""
+
+    with get_db() as connection:
+        rows = connection.execute(
+            """
+            SELECT * FROM shipment_timeline
+            WHERE awb = ?
+            ORDER BY id ASC
+            """,
+            (awb,),
+        ).fetchall()
+
+    return [dict(row) for row in rows]
+
+
+def update_conversation(conversation_id, **fields):
+    """Update supported conversation fields."""
+
+    allowed_fields = {
+        "language",
+        "status",
+        "human_takeover",
+        "reminder_sent",
+        "outcome",
+    }
+
+    if not fields:
+        return get_conversation(conversation_id)
+
+    if not set(fields).issubset(allowed_fields):
+        raise ValueError("Unsupported conversation field.")
+
+    assignments = ", ".join(
+        f"{field} = ?" for field in fields
+    )
+
+    values = list(fields.values())
+    values.append(conversation_id)
+
+    with get_db() as connection:
+        connection.execute(
+            f"""
+            UPDATE conversations
+            SET {assignments}, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            """,
+            values,
+        )
+
+    return get_conversation(conversation_id)
+def get_dashboard_conversations(status=None, search=None, limit=100):
+    """Return conversations for the operations dashboard."""
+
+    query = """
+        SELECT
+            c.id,
+            c.awb,
+            c.language,
+            c.status,
+            c.human_takeover,
+            c.reminder_sent,
+            c.outcome,
+            c.created_at,
+            c.updated_at,
+            s.brand,
+            s.reason_code,
+            (
+                SELECT m.message
+                FROM messages m
+                WHERE m.conversation_id = c.id
+                ORDER BY m.id DESC
+                LIMIT 1
+            ) AS last_message
+        FROM conversations c
+        LEFT JOIN shipments s ON s.awb = c.awb
+        WHERE 1 = 1
+    """
+
+    parameters = []
+
+    if status:
+        query += " AND c.status = ?"
+        parameters.append(status)
+
+    if search:
+        query += " AND (c.awb LIKE ? OR c.id LIKE ?)"
+        search_term = f"%{search}%"
+        parameters.extend([search_term, search_term])
+
+    query += " ORDER BY c.updated_at DESC LIMIT ?"
+    parameters.append(max(1, min(int(limit), 500)))
+
+    with get_db() as connection:
+        rows = connection.execute(
+            query,
+            parameters,
+        ).fetchall()
+
+    return [dict(row) for row in rows]
+
+
+def get_dashboard_metrics():
+    """Return high-level operations dashboard metrics."""
+
+    with get_db() as connection:
+        row = connection.execute(
+            """
+            SELECT
+                COUNT(*) AS total_conversations,
+                SUM(
+                    CASE WHEN status = 'active'
+                    THEN 1 ELSE 0 END
+                ) AS active_conversations,
+                SUM(
+                    CASE WHEN human_takeover = 1
+                    THEN 1 ELSE 0 END
+                ) AS human_takeovers,
+                SUM(
+                    CASE WHEN outcome IN (
+                        'reattempt',
+                        'address_update',
+                        'prepaid'
+                    )
+                    THEN 1 ELSE 0 END
+                ) AS rescued_conversations
+            FROM conversations
+            """
+        ).fetchone()
+
+    return {
+        key: value or 0
+        for key, value in dict(row).items()
+    }
