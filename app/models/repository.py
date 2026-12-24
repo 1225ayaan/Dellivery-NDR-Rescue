@@ -1,8 +1,76 @@
 
 import json
+import os
 import uuid
 
+from cryptography.fernet import Fernet, InvalidToken
+
 from app.models.database import get_db
+
+
+def _get_credential_cipher():
+    """Create an encryption helper for TMS credentials."""
+
+    key = os.getenv("TMS_CREDENTIAL_ENCRYPTION_KEY")
+
+    if not key:
+        raise RuntimeError(
+            "TMS credential encryption key is not configured."
+        )
+
+    return Fernet(key.encode("utf-8"))
+
+
+def save_conversation_credential(conversation_id, api_key):
+    """Encrypt and persist a conversation's TMS API key."""
+
+    if not isinstance(api_key, str) or not api_key.strip():
+        raise ValueError("A valid TMS API key is required.")
+
+    encrypted_key = _get_credential_cipher().encrypt(
+        api_key.strip().encode("utf-8")
+    ).decode("utf-8")
+
+    with get_db() as connection:
+        connection.execute(
+            """
+            INSERT INTO conversation_credentials
+                (conversation_id, encrypted_api_key)
+            VALUES (?, ?)
+            ON CONFLICT(conversation_id) DO UPDATE SET
+                encrypted_api_key = excluded.encrypted_api_key
+            """,
+            (conversation_id, encrypted_key),
+        )
+
+    return True
+
+
+def get_conversation_credential(conversation_id):
+    """Retrieve and decrypt a conversation's TMS API key."""
+
+    with get_db() as connection:
+        row = connection.execute(
+            """
+            SELECT encrypted_api_key
+            FROM conversation_credentials
+            WHERE conversation_id = ?
+            """,
+            (conversation_id,),
+        ).fetchone()
+
+    if not row:
+        return None
+
+    try:
+        return _get_credential_cipher().decrypt(
+            row["encrypted_api_key"].encode("utf-8")
+        ).decode("utf-8")
+
+    except (InvalidToken, ValueError):
+        raise RuntimeError(
+            "Unable to decrypt the stored TMS credential."
+        ) from None
 
 
 def save_shipment(awb, brand=None, reason_code=None):
@@ -254,6 +322,8 @@ def update_conversation(conversation_id, **fields):
         )
 
     return get_conversation(conversation_id)
+
+
 def get_dashboard_conversations(status=None, search=None, limit=100):
     """Return conversations for the operations dashboard."""
 

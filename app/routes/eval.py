@@ -10,8 +10,10 @@ from app.models.repository import (
     add_timeline_event,
     create_conversation,
     get_conversation,
+    get_conversation_credential,
     load_agent_state,
     save_agent_state,
+    save_conversation_credential,
     save_message,
     save_shipment,
     update_conversation,
@@ -23,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 eval_bp = Blueprint("eval", __name__)
 
-# API keys stay in process memory, never in the database.
+# In-memory client cache. Credentials are also stored encrypted in the database.
 conversation_clients = {}
 
 # India Standard Time (UTC+05:30).
@@ -124,7 +126,9 @@ def start_eval_conversation():
         return error_response("A TMS API key is required.", 400)
 
     awb = awb.strip()
-    client = TMSClient(api_key=api_key.strip())
+    api_key = api_key.strip()
+
+    client = TMSClient(api_key=api_key)
 
     if not client.is_configured():
         return error_response("TMS client is not configured.", 400)
@@ -160,6 +164,12 @@ def start_eval_conversation():
 
         if not conversation_id:
             raise RuntimeError("Conversation could not be created.")
+
+        # Persist the TMS credential encrypted, not as plaintext.
+        save_conversation_credential(
+            conversation_id,
+            api_key,
+        )
 
         agent = ConversationAgent(language=language)
         opening = agent.start_conversation(reason_code)
@@ -245,8 +255,16 @@ def send_eval_message(conversation_id):
 
         client = conversation_clients.get(str(conversation_id))
 
+        # Recover the client using the encrypted database credential
+        # when this request reaches a different server instance.
         if client is None:
-            client = TMSClient()
+            stored_api_key = get_conversation_credential(conversation_id)
+
+            if stored_api_key:
+                client = TMSClient(api_key=stored_api_key)
+                conversation_clients[str(conversation_id)] = client
+            else:
+                client = TMSClient()
 
         if not client.is_configured():
             return error_response(
