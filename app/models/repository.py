@@ -501,7 +501,11 @@ def get_dashboard_metrics():
                     THEN 1 ELSE 0 END
                 ) AS human_takeovers,
                 SUM(
-                    CASE WHEN outcome = 'delivered'
+                    CASE WHEN outcome IN (
+                        'reattempt',
+                        'address_update',
+                        'prepaid'
+                    )
                     THEN 1 ELSE 0 END
                 ) AS rescued_conversations,
                 SUM(

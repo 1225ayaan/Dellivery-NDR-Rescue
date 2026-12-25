@@ -259,4 +259,4 @@ def test_dashboard_metrics():
     assert metrics["total_conversations"] == 3
     assert metrics["active_conversations"] == 3
     assert metrics["human_takeovers"] == 1
-    assert metrics["rescued_conversations"] == 1
+    assert metrics["rescued_conversations"] == 2
