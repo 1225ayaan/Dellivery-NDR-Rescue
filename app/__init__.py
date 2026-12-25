@@ -1,6 +1,7 @@
+
 import os
 
-from flask import Flask, jsonify
+from flask import Flask, jsonify, render_template
 from dotenv import load_dotenv
 
 
@@ -29,6 +30,15 @@ def create_app():
 
     if app.config["ENABLE_EVAL_ENDPOINTS"]:
         app.register_blueprint(eval_bp)
+
+    @app.get("/chat")
+    def customer_chat():
+        if not app.config["ENABLE_EVAL_ENDPOINTS"]:
+            return jsonify({
+                "error": "Customer chat is currently unavailable."
+            }), 404
+
+        return render_template("chat.html")
 
     @app.get("/health")
     def health():

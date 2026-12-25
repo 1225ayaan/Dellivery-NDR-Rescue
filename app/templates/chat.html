@@ -1,0 +1,259 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dellivery - Customer Support</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #f1f5f9;
+            color: #172033;
+        }
+        .container {
+            max-width: 650px;
+            margin: 35px auto;
+            padding: 20px;
+        }
+        .card {
+            background: white;
+            border-radius: 14px;
+            padding: 22px;
+            box-shadow: 0 4px 18px rgba(0,0,0,.07);
+        }
+        h1 { margin-top: 0; font-size: 24px; }
+        .subtitle { color: #64748b; margin-bottom: 22px; }
+        label {
+            display: block;
+            font-weight: bold;
+            margin: 14px 0 7px;
+        }
+        input {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 15px;
+        }
+        button {
+            border: 0;
+            border-radius: 8px;
+            padding: 12px 17px;
+            background: #2563eb;
+            color: white;
+            font-size: 15px;
+            cursor: pointer;
+        }
+        button:disabled { opacity: .5; cursor: not-allowed; }
+        .start-button { width: 100%; margin-top: 18px; }
+        #chatSection { display: none; margin-top: 22px; }
+        #messages {
+            height: 350px;
+            overflow-y: auto;
+            padding: 14px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            margin-bottom: 14px;
+        }
+        .message {
+            max-width: 85%;
+            padding: 11px 13px;
+            border-radius: 12px;
+            margin: 9px 0;
+            line-height: 1.45;
+            overflow-wrap: anywhere;
+            white-space: pre-wrap;
+        }
+        .agent { background: #e2e8f0; margin-right: auto; }
+        .customer { background: #dbeafe; margin-left: auto; }
+        .sender { font-size: 11px; color: #64748b; margin-bottom: 4px; }
+        .chat-form { display: flex; gap: 9px; }
+        .chat-form input { flex: 1; min-width: 0; }
+        #status { margin-top: 12px; font-size: 13px; color: #64748b; }
+        .error { color: #dc2626 !important; }
+        .success { color: #15803d !important; }
+        @media(max-width:600px) {
+            .container { margin: 10px auto; padding: 12px; }
+            .card { padding: 16px; }
+            #messages { height: 55vh; }
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="card">
+        <h1>Dellivery Customer Support</h1>
+        <p class="subtitle">Chat with our delivery assistance agent to resolve your delivery issue.</p>
+
+        <div id="startSection">
+            <label for="awb">Tracking / AWB Number</label>
+            <input id="awb" type="text" placeholder="Enter your AWB number">
+
+            <label for="apiKey">TMS API Key</label>
+            <input id="apiKey" type="password" placeholder="Enter TMS API key" autocomplete="off">
+
+            <button class="start-button" id="startButton" onclick="startChat()">
+                Start Conversation
+            </button>
+        </div>
+
+        <div id="chatSection">
+            <div id="messages" aria-live="polite"></div>
+
+            <form class="chat-form" id="messageForm">
+                <input id="customerMessage" type="text"
+                       placeholder="Type your message..."
+                       autocomplete="off" required>
+                <button id="sendButton" type="submit">Send</button>
+            </form>
+        </div>
+
+        <div id="status" role="status"></div>
+    </div>
+</div>
+
+<script>
+    let conversationId = null;
+    let chatClosed = false;
+
+    const statusBox = document.getElementById("status");
+    const messagesBox = document.getElementById("messages");
+
+    function setStatus(message, type = "") {
+        statusBox.textContent = message;
+        statusBox.className = type;
+    }
+
+    function addMessage(text, sender) {
+        const bubble = document.createElement("div");
+        bubble.className = "message " + sender;
+
+        const label = document.createElement("div");
+        label.className = "sender";
+        label.textContent = sender === "agent" ? "Dellivery Agent" : "You";
+
+        const content = document.createElement("div");
+        content.textContent = text;
+
+        bubble.appendChild(label);
+        bubble.appendChild(content);
+        messagesBox.appendChild(bubble);
+        messagesBox.scrollTop = messagesBox.scrollHeight;
+    }
+
+    async function startChat() {
+        const awb = document.getElementById("awb").value.trim();
+        const apiKey = document.getElementById("apiKey").value.trim();
+        const button = document.getElementById("startButton");
+
+        if (!awb || !apiKey) {
+            setStatus("Please enter both AWB and TMS API key.", "error");
+            return;
+        }
+
+        button.disabled = true;
+        setStatus("Connecting to delivery system...");
+
+        try {
+            const response = await fetch("/api/eval/conversations", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    awb: awb,
+                    tms_api_key: apiKey
+                })
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || "Unable to start conversation.");
+            }
+
+            conversationId = data.conversation_id;
+
+            document.getElementById("startSection").style.display = "none";
+            document.getElementById("chatSection").style.display = "block";
+
+            (data.messages || []).forEach(message => {
+                addMessage(message.text, "agent");
+            });
+
+            setStatus(
+                data.existing
+                    ? "Reconnected to your existing conversation."
+                    : "Conversation started successfully.",
+                "success"
+            );
+
+            document.getElementById("customerMessage").focus();
+
+        } catch (error) {
+            setStatus(error.message, "error");
+            button.disabled = false;
+        }
+    }
+
+    document.getElementById("messageForm").addEventListener("submit", async function(event) {
+        event.preventDefault();
+
+        if (!conversationId || chatClosed) return;
+
+        const input = document.getElementById("customerMessage");
+        const button = document.getElementById("sendButton");
+        const message = input.value.trim();
+
+        if (!message) return;
+
+        input.value = "";
+        addMessage(message, "customer");
+
+        button.disabled = true;
+        input.disabled = true;
+        setStatus("Sending message...");
+
+        try {
+            const response = await fetch(
+                `/api/eval/conversations/${encodeURIComponent(conversationId)}/messages`,
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ text: message })
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || "Unable to send message.");
+            }
+
+            (data.messages || []).forEach(reply => {
+                addMessage(reply.text, "agent");
+            });
+
+            if (data.opted_out) {
+                setStatus("You have opted out of delivery messages.", "success");
+                chatClosed = true;
+            } else if (data.human_takeover) {
+                setStatus("Your conversation is now with our support team.", "success");
+                chatClosed = true;
+            } else {
+                setStatus("Message delivered.");
+            }
+
+        } catch (error) {
+            setStatus(error.message, "error");
+        } finally {
+            button.disabled = chatClosed;
+            input.disabled = chatClosed;
+            if (!chatClosed) input.focus();
+        }
+    });
+</script>
+</body>
+</html>
