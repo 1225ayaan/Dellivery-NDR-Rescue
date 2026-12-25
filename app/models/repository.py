@@ -204,6 +204,8 @@ def save_agent_state(conversation_id, state):
         "landmark",
         "city",
         "pincode",
+        "date",
+        "slot",
     }
 
     if not set(collected_data).issubset(allowed_data_fields):

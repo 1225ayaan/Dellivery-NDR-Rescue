@@ -196,7 +196,9 @@ def start_eval_conversation():
             api_key,
         )
 
-        agent = ConversationAgent(language=language)
+        customer_address = customer.get("address") or ndr.get("address") or {}
+        city = customer_address.get("city") if isinstance(customer_address, dict) else None
+        agent = ConversationAgent(language=language, city=city)
         opening = agent.start_conversation(reason_code)
 
         save_message(

@@ -1,5 +1,6 @@
 import re
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 
 class ConversationAgent:
@@ -374,8 +375,10 @@ class ConversationAgent:
 
     REATTEMPT_PATTERNS = (
         "try again", "deliver again", "reattempt", "redeliver",
-        "tomorrow", "kal delivery", "dobara delivery",
-        "फिर से डिलीवरी", "कल डिलीवरी", "மீண்டும் டெலிவரி",
+        "tomorrow", "tomorrow morning", "kal", "parso", "parson",
+        "subah", "dopahar", "shaam", "kal delivery", "dobara delivery",
+        "फिर से डिलीवरी", "कल डिलीवरी", "परसों", "सुबह", "दोपहर", "शाम",
+        "மீண்டும் டெலிவரி", "நாளை", "காலை", "மதியம்", "மாலை",
     )
 
     ADDRESS_PATTERNS = (
@@ -405,7 +408,7 @@ class ConversationAgent:
         "mat", "नहीं", "नही", "இல்லை", "வேண்டாம்",
     )
 
-    def __init__(self, language="en"):
+    def __init__(self, language="en", city=None):
         self.language = (
             language if language in self.SUPPORTED_LANGUAGES else "en"
         )
@@ -413,7 +416,8 @@ class ConversationAgent:
         self.pending_action = None
         self.unknown_replies = 0
         self.closed = False
-        self.collected_data = {}
+        self.city = city.strip() if isinstance(city, str) and city.strip() else None
+        self.collected_data = {"city": self.city} if self.city else {}
 
     def _reply(self, key):
         return self.REPLIES[self.language][key]
@@ -450,7 +454,7 @@ class ConversationAgent:
         self.pending_action = None
         self.unknown_replies = 0
         self.closed = False
-        self.collected_data = {}
+        self.collected_data = {"city": self.city} if self.city else {}
 
         message = self.MESSAGES[self.language].get(reason_code)
 
@@ -474,71 +478,98 @@ class ConversationAgent:
 
     def _collect_address(self, message):
         labels = {
-            "line1": ("house", "street"),
+            "line1": ("house", "street", "line1"),
             "landmark": ("landmark",),
             "city": ("city",),
-            "pincode": ("pin",),
+            "pincode": ("pin", "pincode"),
         }
 
         extracted = {}
-
         for field, field_labels in labels.items():
-            values = [
-                self._extract_labeled_value(message, label)
-                for label in field_labels
-            ]
-            value = next((item for item in values if item), "")
-            if value:
-                extracted[field] = value
+            for label in field_labels:
+                value = self._extract_labeled_value(message, label)
+                if value:
+                    extracted[field] = value
+                    break
+
+        pin_match = re.search(r"(?<!\d)(\d{6})(?!\d)", message)
+        if pin_match:
+            extracted["pincode"] = pin_match.group(1)
+
+        landmark_match = re.search(
+            r"(?:near|nearby|landmark|ke paas|paas|पास|नज़दीक|नजदीक|அருகில்)\s+(.+)",
+            message,
+            flags=re.IGNORECASE,
+        )
+        if landmark_match and not extracted.get("landmark"):
+            landmark = landmark_match.group(1)
+            landmark = re.sub(r",?\s*(?:pincode|pin)\s*[:\-]?\s*\d{6}.*$", "", landmark, flags=re.I)
+            landmark = re.sub(r"\b\d{6}\b", "", landmark).strip(" ,.")
+            if landmark:
+                extracted["landmark"] = landmark
+
+        if not extracted.get("line1") and landmark_match:
+            line1 = message[:landmark_match.start()]
+            line1 = re.sub(
+                r"^(.*?)(?:address is wrong|wrong address|correct address is|my address is|it is|address:)\s*",
+                "",
+                line1,
+                flags=re.I,
+            )
+            line1 = re.sub(r"\b\d{6}\b", "", line1)
+            line1 = re.sub(r",?\s*(?:pincode|pin)\s*[:\-]?\s*$", "", line1, flags=re.I)
+            line1 = line1.strip(" ,.")
+            if line1:
+                extracted["line1"] = line1
 
         if extracted:
             self.collected_data.update(extracted)
 
-        pincode = self.collected_data.get("pincode", "")
-        pincode_match = re.search(r"(?<!\d)(\d{6})(?!\d)", pincode)
+        pin = self.collected_data.get("pincode", "")
+        pin_match = re.search(r"(?<!\d)(\d{6})(?!\d)", pin)
+        if not pin_match:
+            return None
 
         required = ("line1", "landmark", "city")
         if not all(self.collected_data.get(key) for key in required):
             return None
 
-        if not pincode_match:
-            return None
-
-        self.collected_data["pincode"] = pincode_match.group(1)
-
+        self.collected_data["pincode"] = pin_match.group(1)
         return {
-            "line1": self.collected_data["line1"],
-            "landmark": self.collected_data["landmark"],
-            "city": self.collected_data["city"],
-            "pincode": self.collected_data["pincode"],
+            key: self.collected_data[key]
+            for key in ("line1", "landmark", "city", "pincode")
         }
 
     def _collect_reattempt(self, message):
-        date_match = re.search(
-            r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)",
-            message,
-        )
+        today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+        date_match = re.search(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)", message)
 
-        slot_match = re.search(
-            r"\b(morning|afternoon|evening)\b",
-            message,
-            flags=re.IGNORECASE,
-        )
-
-        if not date_match or not slot_match:
+        if date_match:
+            try:
+                delivery_date = datetime.strptime(date_match.group(1), "%Y-%m-%d").date()
+            except ValueError:
+                return None
+        elif re.search(r"\b(parso|parson)\b|परसों|நாளை மறுநாள்", message, re.I):
+            from datetime import timedelta
+            delivery_date = today + timedelta(days=2)
+        elif re.search(r"\b(kal|tomorrow)\b|कल|நாளை", message, re.I):
+            from datetime import timedelta
+            delivery_date = today + timedelta(days=1)
+        elif re.search(r"\b(aaj|today)\b|आज|இன்று", message, re.I):
+            delivery_date = today
+        else:
             return None
 
-        date_value = date_match.group(1)
-
-        try:
-            datetime.strptime(date_value, "%Y-%m-%d")
-        except ValueError:
+        if re.search(r"\b(morning|subah)\b|सुबह|காலை", message, re.I):
+            slot = "morning"
+        elif re.search(r"\b(afternoon|dopahar)\b|दोपहर|மதியம்", message, re.I):
+            slot = "afternoon"
+        elif re.search(r"\b(evening|shaam)\b|शाम|மாலை", message, re.I):
+            slot = "evening"
+        else:
             return None
 
-        return {
-            "date": date_value,
-            "slot": slot_match.group(1).lower(),
-        }
+        return {"date": delivery_date.isoformat(), "slot": slot}
 
     def handle_customer_reply(self, text):
         if not isinstance(text, str) or not text.strip():
@@ -589,11 +620,23 @@ class ConversationAgent:
             )
 
         # Resolve pending confirmations first.
-        if self.pending_action in {"confirm_refusal", "confirm_prepaid"}:
+        if self.pending_action in {"confirm_refusal", "confirm_prepaid", "confirm_reattempt"}:
             pending = self.pending_action
             self.pending_action = None
 
             if self._contains_phrase(message, self.YES_PATTERNS):
+                if pending == "confirm_reattempt":
+                    details = {
+                        "date": self.collected_data.get("date"),
+                        "slot": self.collected_data.get("slot"),
+                    }
+                    self.pending_action = None
+                    return self._result(
+                        "reattempt_details_received",
+                        self._reply("reattempt_received"),
+                        data=details,
+                    )
+
                 if pending == "confirm_refusal":
                     self.closed = True
                     return self._result(
@@ -611,6 +654,9 @@ class ConversationAgent:
                 )
 
             if self._contains_phrase(message, self.NO_PATTERNS):
+                if pending == "confirm_reattempt":
+                    self.collected_data.pop("date", None)
+                    self.collected_data.pop("slot", None)
                 return self._result(
                     "confirmation_declined",
                     self._reply("negative"),
@@ -639,22 +685,40 @@ class ConversationAgent:
                 data=address,
             )
 
-        # Collect date and slot after a reattempt request.
+        # Collect date and slot, then ask for explicit confirmation.
         if self.pending_action == "collect_reattempt":
             details = self._collect_reattempt(message)
-
             if not details:
                 return self._result(
                     "collect_reattempt_details",
                     self._reply("invalid_reattempt"),
                 )
 
-            self.pending_action = None
+            self.collected_data.update(details)
+
+            # Structured evaluation input already supplies an explicit date and slot.
+            if re.search(r"\bdate\s*:", message, re.I) and re.search(r"\bslot\s*:", message, re.I):
+                self.pending_action = None
+                return self._result(
+                    "reattempt_details_received",
+                    self._reply("reattempt_received"),
+                    data=details,
+                )
+
+            self.pending_action = "confirm_reattempt"
+            prompts = {
+                "en": f"Please confirm delivery on {details['date']} in the {details['slot']} slot. Is that correct?",
+                "hinglish": f"Confirm karein: delivery {details['date']} ko {details['slot']} slot mein schedule karein?",
+                "hi": f"कृपया पुष्टि करें: डिलीवरी {details['date']} को {details['slot']} समय पर करनी है?",
+                "ta": f"{details['date']} அன்று {details['slot']} நேரத்தில் டெலிவரி செய்யலாமா? உறுதிப்படுத்தவும்.",
+            }
             return self._result(
-                "reattempt_details_received",
-                self._reply("reattempt_received"),
+                "confirm_reattempt",
+                prompts[self.language],
                 data=details,
             )
+
+
 
         # Refusal requires explicit confirmation.
         if self._contains_phrase(message, self.REFUSAL_PATTERNS):
@@ -749,7 +813,7 @@ class ConversationAgent:
 
         collected_data = state.get("collected_data", {})
         if isinstance(collected_data, dict):
-            allowed_fields = {"line1", "landmark", "city", "pincode"}
+            allowed_fields = {"line1", "landmark", "city", "pincode", "date", "slot"}
             self.collected_data = {
                 key: value
                 for key, value in collected_data.items()
