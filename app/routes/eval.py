@@ -1,5 +1,4 @@
 
-
 import logging
 import re
 from datetime import date, datetime, timedelta, timezone
@@ -453,6 +452,11 @@ def send_eval_message(conversation_id):
                     resolved_at=datetime.now(timezone.utc).isoformat(),
                 )
 
+                reply = (
+                    f"Your delivery reattempt has been successfully "
+                    f"scheduled for {requested_date} in the {slot} slot."
+                )
+
         # Persist messages only after required TMS operations succeed.
         save_message(
             conversation_id,
@@ -489,10 +493,9 @@ def send_eval_message(conversation_id):
             "messages": [{"text": reply}] if reply else []
         }), 200
 
-    except Exception as exc:
-        logger.error(
-            "Unable to process evaluation message (%s).",
-            type(exc).__name__,
+    except Exception:
+        logger.exception(
+            "Unable to process evaluation message."
         )
 
         return error_response(
