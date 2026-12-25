@@ -202,6 +202,14 @@ def init_db():
         ]
 
         with get_db() as connection:
+
+            # Prevent concurrent Vercel instances from
+            # running PostgreSQL migrations simultaneously.
+            # This transaction-level lock is released on commit.
+            connection.execute(
+                "SELECT pg_advisory_xact_lock(1225122512)"
+            )
+
             for statement in statements:
                 connection.execute(statement)
 

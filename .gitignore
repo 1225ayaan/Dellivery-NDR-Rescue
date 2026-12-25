@@ -32,3 +32,6 @@ kickoff_transcript.md
 
 # Backup files
 *.backup
+
+.vercel
+.env*
