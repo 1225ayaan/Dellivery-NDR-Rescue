@@ -225,11 +225,8 @@ def start_eval_conversation():
             "messages": [{"text": opening["text"]}],
         }), 201
 
-    except Exception as exc:
-        logger.error(
-            "Unable to start evaluation conversation (%s).",
-            type(exc).__name__,
-        )
+    except Exception:
+        logger.exception("Unable to start evaluation conversation.")
 
         return error_response(
             "Unable to start the conversation. Please retry.",
