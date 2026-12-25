@@ -1,4 +1,6 @@
 
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -13,6 +15,7 @@ class FakeTMSClient:
         self.reattempts = []
         self.prepaid_updates = []
         self.opt_outs = []
+        self.rto_updates = []
         self.pincode_result = {
             "pincode": "411001",
             "valid": True,
@@ -98,6 +101,14 @@ class FakeTMSClient:
         self.opt_outs.append(awb)
         return {"status": "success"}
 
+    def confirm_rto(self, awb, reason, idempotency_key):
+        self.rto_updates.append({
+            "awb": awb,
+            "reason": reason,
+            "idempotency_key": idempotency_key,
+        })
+        return {"status": "success"}
+
 
 @pytest.fixture
 def client(monkeypatch, tmp_path):
@@ -156,6 +167,23 @@ def test_start_conversation_success(client):
     assert data["conversation_id"]
     assert len(data["messages"]) == 1
     assert data["messages"][0]["text"]
+
+
+def test_start_conversation_reuses_existing_active_conversation(client):
+    first_response = start_conversation(client)
+
+    assert first_response.status_code == 201
+    first_id = first_response.get_json()["conversation_id"]
+
+    second_response = start_conversation(client)
+
+    assert second_response.status_code == 200
+
+    second_data = second_response.get_json()
+
+    assert second_data["existing"] is True
+    assert second_data["conversation_id"] == first_id
+    assert second_data["messages"] == []
 
 
 def test_start_conversation_requires_awb(client):
@@ -295,15 +323,20 @@ def test_reattempt_details_trigger_tms_writeback(client):
         "Please deliver tomorrow",
     )
 
+    requested_date = (
+        datetime.now(ZoneInfo("Asia/Kolkata")).date()
+        + timedelta(days=1)
+    ).isoformat()
+
     response = send_message(
         client,
         conversation_id,
-        "Date: 2026-12-24, Slot: morning",
+        f"Date: {requested_date}, Slot: morning",
     )
 
     assert response.status_code == 200
     assert len(tms.reattempts) == 1
-    assert tms.reattempts[0]["date"] == "2026-12-24"
+    assert tms.reattempts[0]["date"] == requested_date
     assert tms.reattempts[0]["slot"] == "morning"
 
     conversation = repository.get_conversation(conversation_id)
@@ -343,6 +376,33 @@ def test_stop_triggers_opt_out_writeback(client):
     assert tms.opt_outs == ["TEST-AWB-001"]
 
 
+def test_opted_out_customer_receives_no_automated_reply(client):
+    from app.models import repository
+
+    start_response = start_conversation(client)
+    conversation_id = start_response.get_json()["conversation_id"]
+    tms = get_tms_client(conversation_id)
+
+    stop_response = send_message(client, conversation_id, "STOP")
+
+    assert stop_response.status_code == 200
+    assert tms.opt_outs == ["TEST-AWB-001"]
+
+    response = send_message(
+        client,
+        conversation_id,
+        "I want to reschedule my delivery",
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["messages"] == []
+    assert response.get_json()["opted_out"] is True
+    assert tms.opt_outs == ["TEST-AWB-001"]
+
+    conversation = repository.get_conversation(conversation_id)
+    assert conversation["status"] == "opted_out"
+
+
 def test_human_takeover_stops_automated_replies(client):
     from app.models import repository
 
@@ -380,3 +440,39 @@ def test_human_takeover_stops_automated_replies(client):
         and message["message"] == "Please deliver my package tomorrow."
         for message in messages
     )
+
+
+def test_confirmed_refusal_triggers_rto_writeback(client):
+    from app.models import repository
+
+    start_response = start_conversation(client)
+    conversation_id = start_response.get_json()["conversation_id"]
+    tms = get_tms_client(conversation_id)
+
+    first = send_message(
+        client,
+        conversation_id,
+        "Cancel my order",
+    )
+
+    assert first.status_code == 200
+    assert tms.rto_updates == []
+
+    response = send_message(
+        client,
+        conversation_id,
+        "Yes",
+    )
+
+    assert response.status_code == 200
+    assert len(tms.rto_updates) == 1
+    assert tms.rto_updates[0]["awb"] == "TEST-AWB-001"
+    assert tms.rto_updates[0]["reason"] == "customer_refused"
+    assert tms.rto_updates[0]["idempotency_key"] == (
+        f"rto-{conversation_id}"
+    )
+
+    conversation = repository.get_conversation(conversation_id)
+
+    assert conversation["outcome"] == "rto"
+    assert conversation["resolved_at"] is not None

@@ -1,4 +1,3 @@
-
 import pytest
 
 from app.models import database
@@ -33,6 +32,53 @@ def test_save_and_get_shipment():
     retrieved = repository.get_shipment("TEST-001")
 
     assert retrieved["reason_code"] == "CUSTOMER_NOT_REACHABLE"
+
+
+def test_save_shipment_attempted_at():
+    attempted_at = "2026-12-13T10:57:03.180Z"
+
+    shipment = repository.save_shipment(
+        awb="TEST-SLA-001",
+        brand="Demo Brand",
+        reason_code="CUSTOMER_NOT_REACHABLE",
+        attempted_at=attempted_at,
+    )
+
+    assert shipment["attempted_at"] == attempted_at
+
+    retrieved = repository.get_shipment("TEST-SLA-001")
+
+    assert retrieved["attempted_at"] == attempted_at
+
+
+def test_contact_sla_metrics():
+    repository.save_shipment(
+        awb="SLA-TEST-001",
+        attempted_at="2026-12-24T10:00:00+00:00",
+    )
+
+    conversation_id = repository.create_conversation(
+        "SLA-TEST-001"
+    )
+
+    with repository.get_db() as connection:
+        connection.execute(
+            """
+            UPDATE conversations
+            SET created_at = ?
+            WHERE id = ?
+            """,
+            (
+                "2026-12-24T10:20:00+00:00",
+                conversation_id,
+            ),
+        )
+
+    metrics = repository.get_contact_sla_metrics()
+
+    assert metrics["total_attempted"] == 1
+    assert metrics["contacted_within_30_minutes"] == 1
+    assert metrics["contact_sla_percentage"] == 100.0
 
 
 def test_create_and_get_conversation():

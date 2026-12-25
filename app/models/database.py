@@ -137,7 +137,8 @@ def init_db():
                 reason_code TEXT,
                 status TEXT DEFAULT 'open',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                attempted_at TIMESTAMP
             )
             """,
             """
@@ -206,6 +207,13 @@ def init_db():
 
             connection.execute(
                 """
+                ALTER TABLE shipments
+                ADD COLUMN IF NOT EXISTS attempted_at TIMESTAMP
+                """
+            )
+
+            connection.execute(
+                """
                 ALTER TABLE conversations
                 ADD COLUMN IF NOT EXISTS agent_state TEXT DEFAULT '{}'
                 """
@@ -229,7 +237,8 @@ def init_db():
                 reason_code TEXT,
                 status TEXT DEFAULT 'open',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                attempted_at TIMESTAMP
             );
 
             CREATE TABLE IF NOT EXISTS conversations (
@@ -304,5 +313,20 @@ def init_db():
                 """
                 ALTER TABLE conversations
                 ADD COLUMN resolved_at TIMESTAMP
+                """
+            )
+
+        shipment_columns = {
+            row["name"]
+            for row in connection.execute(
+                "PRAGMA table_info(shipments)"
+            ).fetchall()
+        }
+
+        if "attempted_at" not in shipment_columns:
+            connection.execute(
+                """
+                ALTER TABLE shipments
+                ADD COLUMN attempted_at TIMESTAMP
                 """
             )

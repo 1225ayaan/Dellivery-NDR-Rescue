@@ -1,4 +1,3 @@
-
 import pytest
 
 from app import create_app
@@ -43,6 +42,9 @@ def test_ops_metrics_api(ops_client):
     assert data["active_conversations"] == 0
     assert data["human_takeovers"] == 0
     assert data["rescued_conversations"] == 0
+    assert data["total_attempted"] == 0
+    assert data["contacted_within_30_minutes"] == 0
+    assert data["contact_sla_percentage"] == 0
 
 
 def test_ops_conversation_list(ops_client):
@@ -162,6 +164,91 @@ def test_human_takeover_enables_manual_handling(ops_client):
 def test_human_takeover_unknown_conversation_returns_404(ops_client):
     response = ops_client.post(
         "/ops/api/conversations/unknown-id/takeover"
+    )
+
+    assert response.status_code == 404
+
+
+def test_no_reply_sends_one_reminder(ops_client):
+    repository.save_shipment("OPS-005")
+    conversation_id = repository.create_conversation("OPS-005")
+
+    response = ops_client.post(
+        f"/ops/api/conversations/{conversation_id}/no-reply"
+    )
+
+    assert response.status_code == 200
+
+    data = response.get_json()
+    assert data["success"] is True
+    assert data["action"] == "reminder"
+
+    conversation = repository.get_conversation(conversation_id)
+    assert conversation["reminder_sent"] == 1
+
+    messages = repository.get_messages(conversation_id)
+
+    assert any(
+        message["sender"] == "agent"
+        and "haven't received your response" in message["message"]
+        for message in messages
+    )
+
+
+def test_no_reply_escalates_after_one_reminder(ops_client):
+    repository.save_shipment("OPS-006")
+    conversation_id = repository.create_conversation("OPS-006")
+
+    first_response = ops_client.post(
+        f"/ops/api/conversations/{conversation_id}/no-reply"
+    )
+
+    assert first_response.status_code == 200
+    assert first_response.get_json()["action"] == "reminder"
+
+    second_response = ops_client.post(
+        f"/ops/api/conversations/{conversation_id}/no-reply"
+    )
+
+    assert second_response.status_code == 200
+    assert second_response.get_json()["action"] == "human_takeover"
+
+    conversation = repository.get_conversation(conversation_id)
+
+    assert conversation["status"] == "human_takeover"
+    assert conversation["human_takeover"] == 1
+
+    messages = repository.get_messages(conversation_id)
+
+    assert any(
+        message["sender"] == "system"
+        and "transferred to the support team" in message["message"]
+        for message in messages
+    )
+
+
+def test_no_reply_rejects_already_escalated_conversation(ops_client):
+    repository.save_shipment("OPS-007")
+    conversation_id = repository.create_conversation("OPS-007")
+
+    ops_client.post(
+        f"/ops/api/conversations/{conversation_id}/no-reply"
+    )
+
+    ops_client.post(
+        f"/ops/api/conversations/{conversation_id}/no-reply"
+    )
+
+    response = ops_client.post(
+        f"/ops/api/conversations/{conversation_id}/no-reply"
+    )
+
+    assert response.status_code == 409
+
+
+def test_no_reply_unknown_conversation_returns_404(ops_client):
+    response = ops_client.post(
+        "/ops/api/conversations/unknown-id/no-reply"
     )
 
     assert response.status_code == 404

@@ -1,4 +1,5 @@
 
+
 import logging
 import re
 from datetime import date, datetime, timedelta, timezone
@@ -9,6 +10,7 @@ from app.agents.conversation_agent import ConversationAgent
 from app.models.repository import (
     add_timeline_event,
     create_conversation,
+    get_active_conversation_by_awb,
     get_conversation,
     get_conversation_credential,
     load_agent_state,
@@ -141,6 +143,28 @@ def start_eval_conversation():
 
         client.get_shipment(awb)
 
+        # Reuse an existing active conversation for this AWB.
+        existing_conversation = get_active_conversation_by_awb(awb)
+
+        if existing_conversation:
+            existing_id = extract_conversation_id(
+                existing_conversation
+            )
+
+            if not existing_id:
+                raise RuntimeError(
+                    "Existing conversation ID could not be retrieved."
+                )
+
+            conversation_clients[str(existing_id)] = client
+
+            return jsonify({
+                "conversation_id": existing_id,
+                "messages": [],
+                "existing": True,
+                "message": "An active conversation already exists.",
+            }), 200
+
         customer = ndr.get("customer") or {}
         reason_code = ndr.get("reason_code")
 
@@ -153,6 +177,7 @@ def start_eval_conversation():
             awb=awb,
             brand=ndr.get("brand"),
             reason_code=reason_code,
+            attempted_at=ndr.get("attempted_at"),
         )
 
         conversation = create_conversation(
@@ -233,6 +258,20 @@ def send_eval_message(conversation_id):
 
         if not conversation:
             return error_response("Conversation not found.", 404)
+
+        # Opted-out customers must never receive automated messages.
+        if conversation.get("status") == "opted_out":
+            save_message(
+                conversation_id,
+                "customer",
+                customer_text,
+            )
+
+            return jsonify({
+                "messages": [],
+                "opted_out": True,
+                "message": "This customer has opted out of delivery messages.",
+            }), 200
 
         # Human takeover: store customer messages without AI replies.
         if (
@@ -318,6 +357,26 @@ def send_eval_message(conversation_id):
             update_conversation(
                 conversation_id,
                 outcome="prepaid",
+                resolved_at=datetime.now(timezone.utc).isoformat(),
+            )
+
+        # RTO: only after explicit customer confirmation.
+        elif action == "refusal_confirmed":
+            client.confirm_rto(
+                awb,
+                "customer_refused",
+                idempotency_key=f"rto-{conversation_id}",
+            )
+
+            add_timeline_event(
+                awb,
+                "rto_confirmed",
+                "Customer confirmed order cancellation.",
+            )
+
+            update_conversation(
+                conversation_id,
+                outcome="rto",
                 resolved_at=datetime.now(timezone.utc).isoformat(),
             )
 

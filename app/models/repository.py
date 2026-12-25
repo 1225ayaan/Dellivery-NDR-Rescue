@@ -74,23 +74,37 @@ def get_conversation_credential(conversation_id):
         ) from None
 
 
-def save_shipment(awb, brand=None, reason_code=None):
+def save_shipment(
+    awb,
+    brand=None,
+    reason_code=None,
+    attempted_at=None,
+):
     """Create or update a shipment record."""
 
     with get_db() as connection:
         connection.execute(
             """
-            INSERT INTO shipments (awb, brand, reason_code)
-            VALUES (?, ?, ?)
+            INSERT INTO shipments (
+                awb,
+                brand,
+                reason_code,
+                attempted_at
+            )
+            VALUES (?, ?, ?, ?)
             ON CONFLICT(awb) DO UPDATE SET
                 brand = COALESCE(excluded.brand, shipments.brand),
                 reason_code = COALESCE(
                     excluded.reason_code,
                     shipments.reason_code
                 ),
+                attempted_at = COALESCE(
+                    excluded.attempted_at,
+                    shipments.attempted_at
+                ),
                 updated_at = CURRENT_TIMESTAMP
             """,
-            (awb, brand, reason_code),
+            (awb, brand, reason_code, attempted_at),
         )
 
     return get_shipment(awb)
@@ -132,6 +146,23 @@ def get_conversation(conversation_id):
         row = connection.execute(
             "SELECT * FROM conversations WHERE id = ?",
             (conversation_id,),
+        ).fetchone()
+
+    return dict(row) if row else None
+
+
+def get_active_conversation_by_awb(awb):
+    """Retrieve the latest active conversation for an AWB."""
+
+    with get_db() as connection:
+        row = connection.execute(
+            """
+            SELECT * FROM conversations
+            WHERE awb = ? AND status = 'active'
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            (awb,),
         ).fetchone()
 
     return dict(row) if row else None
@@ -378,6 +409,81 @@ def get_dashboard_conversations(status=None, search=None, limit=100):
     return [dict(row) for row in rows]
 
 
+def _parse_timestamp(value):
+    """Parse and normalize a database timestamp to UTC."""
+
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        parsed = datetime.fromisoformat(
+            str(value).replace("Z", "+00:00")
+        )
+
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+
+    return parsed.astimezone(timezone.utc)
+
+
+def get_contact_sla_metrics():
+    """Measure unique shipments contacted within 30 minutes of NDR."""
+
+    with get_db() as connection:
+        rows = connection.execute(
+            """
+            SELECT
+                s.awb,
+                s.attempted_at,
+                MIN(c.created_at) AS contacted_at
+            FROM shipments s
+            JOIN conversations c ON c.awb = s.awb
+            WHERE s.attempted_at IS NOT NULL
+            GROUP BY s.awb, s.attempted_at
+            """
+        ).fetchall()
+
+    total_attempted = 0
+    contacted_within_30_minutes = 0
+
+    for row in rows:
+        total_attempted += 1
+
+        try:
+            attempted_at = _parse_timestamp(
+                row["attempted_at"]
+            )
+
+            contacted_at = _parse_timestamp(
+                row["contacted_at"]
+            )
+
+            elapsed_seconds = (
+                contacted_at - attempted_at
+            ).total_seconds()
+
+            if 0 <= elapsed_seconds <= 1800:
+                contacted_within_30_minutes += 1
+
+        except (TypeError, ValueError):
+            continue
+
+    return {
+        "total_attempted": total_attempted,
+        "contacted_within_30_minutes": (
+            contacted_within_30_minutes
+        ),
+        "contact_sla_percentage": (
+            round(
+                contacted_within_30_minutes
+                / total_attempted * 100,
+                2,
+            )
+            if total_attempted
+            else 0
+        ),
+    }
+
+
 def get_dashboard_metrics():
     """Return high-level operations dashboard metrics."""
 
@@ -467,5 +573,7 @@ def get_dashboard_metrics():
         if resolution_times
         else 0
     )
+
+    metrics.update(get_contact_sla_metrics())
 
     return metrics

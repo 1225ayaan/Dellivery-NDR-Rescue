@@ -9,6 +9,9 @@ def create_app():
 
     app = Flask(__name__)
 
+    from app.models.database import init_db
+    init_db()
+
     app.config["SECRET_KEY"] = os.getenv(
         "SECRET_KEY",
         "development-only-secret",

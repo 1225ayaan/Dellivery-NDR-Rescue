@@ -1,4 +1,3 @@
-
 from flask import Blueprint, jsonify, render_template, request
 
 from app.models import repository
@@ -137,4 +136,75 @@ def human_takeover(conversation_id):
     except Exception:
         return jsonify({
             "error": "Unable to transfer conversation."
+        }), 500
+
+
+@ops_bp.post(
+    "/ops/api/conversations/<conversation_id>/no-reply"
+)
+def handle_no_reply(conversation_id):
+    """Record one reminder, then transfer to a human."""
+
+    try:
+        conversation = repository.get_conversation(
+            conversation_id
+        )
+
+        if not conversation:
+            return jsonify({
+                "error": "Conversation not found."
+            }), 404
+
+        if (
+            conversation["status"] != "active"
+            or conversation["human_takeover"]
+        ):
+            return jsonify({
+                "error": "Conversation is not eligible for no-reply handling."
+            }), 409
+
+        if not conversation["reminder_sent"]:
+            reminder = (
+                "We haven't received your response yet. "
+                "Please reply if you still need help with your delivery."
+            )
+
+            repository.update_conversation(
+                conversation_id,
+                reminder_sent=1,
+            )
+
+            repository.save_message(
+                conversation_id,
+                "agent",
+                reminder,
+            )
+
+            return jsonify({
+                "success": True,
+                "action": "reminder",
+                "message": reminder,
+            }), 200
+
+        repository.update_conversation(
+            conversation_id,
+            status="human_takeover",
+            human_takeover=1,
+        )
+
+        repository.save_message(
+            conversation_id,
+            "system",
+            "No customer response after one reminder. "
+            "Conversation transferred to the support team.",
+        )
+
+        return jsonify({
+            "success": True,
+            "action": "human_takeover",
+        }), 200
+
+    except Exception:
+        return jsonify({
+            "error": "Unable to process no-reply handling."
         }), 500

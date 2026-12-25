@@ -1,4 +1,3 @@
-
 import re
 from datetime import datetime
 
@@ -157,6 +156,10 @@ class ConversationAgent:
                 "Thank you. We have received your preferred delivery "
                 "date and slot. We will check availability."
             ),
+            "abusive": (
+                "We are sorry for the inconvenience. "
+                "We will end this conversation now."
+            ),
         },
         "hinglish": {
             "empty": "Please apna response share kijiye.",
@@ -214,6 +217,10 @@ class ConversationAgent:
                 "Thank you! Delivery date aur slot mil gaya hai. "
                 "Availability check hogi."
             ),
+            "abusive": (
+                "Humein afsos hai ki aapko pareshani hui. "
+                "Hum ab ye conversation end kar rahe hain."
+            ),
         },
         "hi": {
             "empty": "कृपया अपना जवाब साझा करें।",
@@ -266,6 +273,10 @@ class ConversationAgent:
             "reattempt_received": (
                 "धन्यवाद। डिलीवरी की तारीख और समय मिल गया है। "
                 "उपलब्धता जांची जाएगी।"
+            ),
+            "abusive": (
+                "असुविधा के लिए हमें खेद है। "
+                "हम अब यह बातचीत समाप्त कर रहे हैं।"
             ),
         },
         "ta": {
@@ -323,6 +334,10 @@ class ConversationAgent:
                 "நன்றி. டெலிவரி தேதி மற்றும் நேரம் கிடைத்தன. "
                 "கிடைக்கும் நேரம் சரிபார்க்கப்படும்."
             ),
+            "abusive": (
+                "சிரமத்திற்கு வருந்துகிறோம். "
+                "இந்த உரையாடலை இத்துடன் முடிக்கிறோம்."
+            ),
         },
     }
 
@@ -330,6 +345,12 @@ class ConversationAgent:
         r"^\s*(stop|unsubscribe|opt\s*out)\s*[.!]*$",
         r"^\s*(रोकें|बंद करो|मैसेज बंद)\s*[.!]*$",
         r"^\s*(நிறுத்து|செய்திகளை நிறுத்து)\s*[.!]*$",
+    )
+
+    ABUSIVE_PATTERNS = (
+        "fuck", "fucking", "shit", "bastard", "idiot",
+        "stupid", "shut up", "madarchod", "behenchod",
+        "chutiya", "bhosdike", "harami",
     )
 
     NEVER_ORDERED_PATTERNS = (
@@ -544,6 +565,16 @@ class ConversationAgent:
                 self._reply("opt_out"),
                 requires_writeback=True,
                 status="opted_out",
+            )
+
+        # End abusive conversations politely.
+        if self._contains_phrase(message, self.ABUSIVE_PATTERNS):
+            self.closed = True
+            self.pending_action = None
+            return self._result(
+                "abusive_closed",
+                self._reply("abusive"),
+                status="closed",
             )
 
         # Never-order claims always require human verification.
