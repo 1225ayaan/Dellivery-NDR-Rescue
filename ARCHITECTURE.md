@@ -325,9 +325,13 @@ Production database:
 
     Neon PostgreSQL
 
-Production application:
+Customer chat:
 
-    https://dellivery-ndr-rescue-app-drab.vercel.app
+    https://dellivery-ndr-rescue-app-drab.vercel.app/chat
+
+Operations dashboard:
+
+    https://dellivery-ndr-rescue-app-drab.vercel.app/ops
 
 Health endpoint:
 
@@ -366,7 +370,7 @@ The test suite covers the core application components, including:
 
 The project test suite has passed:
 
-    71 passed
+    80 passed
 
 ## 12. Current Implementation Scope
 
@@ -424,6 +428,6 @@ These are outside the currently verified implementation.
 
 ## 14. Conclusion
 
-Dellivery NDR Rescue provides an integrated workflow for handling failed delivery attempts through multilingual customer engagement, validated recovery actions, TMS writebacks, and an operations dashboard.
+Dellivery NDR Rescue provides an integrated workflow for handling failed delivery attempts through multilingual customer engagement, validated recovery workflows, TMS integration, and an operations dashboard.
 
 The architecture focuses on reliable communication with the TMS, persistence of conversation state, safe handling of customer preferences, and human intervention when required.

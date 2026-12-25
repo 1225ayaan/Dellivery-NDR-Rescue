@@ -215,7 +215,9 @@ The application is deployed on Vercel.
 
 **Production URL**
 
-https://dellivery-ndr-rescue-app-drab.vercel.app
+Customer chat: https://dellivery-ndr-rescue-app-drab.vercel.app/chat
+
+Operations dashboard: https://dellivery-ndr-rescue-app-drab.vercel.app/ops
 
 **Health endpoint**
 
@@ -243,3 +245,45 @@ Production database: Neon PostgreSQL.
 - Stored TMS credentials are encrypted before database persistence.
 - Production secrets must be configured through environment variables.
 - Customer information should be handled carefully and must not be unnecessarily exposed.
+
+
+## Test Access
+
+The public demo does not include shared or hardcoded customer credentials.
+
+To test customer conversations:
+- Open the `/chat` page.
+- Use a valid challenge TMS sandbox API key.
+- Use an AWB associated with an open NDR in the sandbox.
+- Never use or publish personal API keys or production secrets.
+
+Operations dashboard:
+- Open `/ops`.
+- Dashboard data is backed by the configured application database.
+
+## Feature Status
+
+Implemented:
+- Multilingual rule-based customer conversation flows (English, Hindi, Hinglish, Tamil).
+- TMS NDR and shipment retrieval.
+- Reattempt preference collection and confirmation flow.
+- Address and payment preference workflows.
+- Customer opt-out and human takeover.
+- Conversation persistence and shipment timeline.
+- Operations dashboard and REST evaluation endpoints.
+
+Known limitations:
+- No background NDR polling or automated reminder scheduler.
+- No confirmed physical delivery outcome tracking.
+- Sandbox writeback and delivery outcomes depend on TMS availability and response.
+- Dashboard metrics depend on recorded conversation outcomes.
+
+## AI Usage Log
+
+AI assistance was used during development for:
+- Reviewing implementation approaches and debugging.
+- Suggesting test cases and helping interpret test failures.
+- Reviewing documentation and improving clarity.
+
+The project code, integration decisions, testing, and final implementation were reviewed and validated by the developer. The conversation agent uses deterministic, rule-based logic and does not rely on a third-party LLM at runtime.
+
